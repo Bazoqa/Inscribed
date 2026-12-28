@@ -1,0 +1,83 @@
+plugins {
+    id 'base'
+    id 'fabric-loom' version '1.10.5' apply false
+    id 'net.neoforged.moddev' version '2.0.107' apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+    group = 'dev.rbazo.inscribed'
+    version = mod_version
+    base.archivesName = "inscribed-${project.name}-${minecraft_version}"
+    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 21
+    }
+}
+
+configure([project(':fabric'), project(':neoforge')]) {
+    // Keep a single source root in IntelliJ and compile it into both mods.
+    def shared = project(':common').sourceSets.main
+    dependencies { compileOnly project(':common') }
+    compileJava { source shared.allJava }
+    processResources {
+        from shared.resources
+        def iconPath = 'assets/inscribed/icon.png'
+        def metadata = [version: mod_version, minecraft: minecraft_version,
+                        description: mod_description,
+                        icon: rootProject.file("common/src/main/resources/$iconPath").isFile() ? iconPath : '',
+                        loader: fabric_loader_version, neo: neoforge_version]
+        inputs.properties(metadata)
+        filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) {
+            expand(metadata)
+            if (!metadata.icon && name == 'fabric.mod.json') {
+                filter { line -> line.trim().startsWith('"icon":') ? null : line }
+            }
+        }
+    }
+}
+
+def collectMods = tasks.register('collectMods', Sync) {
+    from { project(':fabric').tasks.named('remapJar').get() }
+    from project(':neoforge').tasks.named('jar')
+    into layout.buildDirectory.dir('mods')
+}
+def samplePack = tasks.register('samplePack', Zip) {
+    from 'examples/unbreaking-catalysts'
+    archiveFileName = 'inscribed-unbreaking-1.21.1.zip'
+    destinationDirectory = layout.buildDirectory.dir('datapacks')
+}
+tasks.named('assemble') { dependsOn collectMods, samplePack }
+
+tasks.register('verifyMods') {
+    group = 'verification'
+    description = 'Check that both distributable mods contain their entry point and shared files.'
+    dependsOn collectMods
+    doLast {
+        def entries = [
+            fabric: ['fabric.mod.json', 'fabric/InscribedFabric.class'],
+            neoforge: ['META-INF/neoforge.mods.toml', 'neoforge/InscribedNeoForge.class']
+        ]
+        entries.each { loader, files ->
+            def jarFile = fileTree('build/mods').matching { include "*-${loader}-*.jar" }.singleFile
+            new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+                def pkg = 'dev/rbazo/inscribed/'
+                [files[0], pkg + files[1], pkg + 'Inscribed.class', 'inscribed.mixins.json'].each { path ->
+                    if (!zip.getEntry(path)) throw new GradleException("Missing $path in $jarFile")
+                }
+                def config = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('inscribed.mixins.json')))
+                (config.mixins + config.client).each { name ->
+                    def path = (config.package + '.' + name).replace('.', '/') + '.class'
+                    if (!zip.getEntry(path)) throw new GradleException("Missing $path in $jarFile")
+                }
+                def metadata = zip.getInputStream(zip.getEntry(files[0])).getText('UTF-8')
+                if (metadata.contains('${') || !metadata.contains(mod_version)) {
+                    throw new GradleException("Invalid version metadata in $jarFile")
+                }
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn 'verifyMods' }

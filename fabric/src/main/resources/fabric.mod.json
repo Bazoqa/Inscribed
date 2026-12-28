@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "inscribed",
+  "version": "${version}",
+  "name": "Inscribed", 
+  "license": "All Rights Reserved",
+  "description": "${description}",
+  "icon": "${icon}",
+  "environment": "*",
+  "mixins": ["inscribed.mixins.json"],
+  "entrypoints": {
+    "main": ["dev.rbazo.inscribed.fabric.InscribedFabric"],
+    "client": ["dev.rbazo.inscribed.fabric.InscribedClient"]
+  },
+  "depends": {
+    "fabricloader": ">=${loader}",
+    "minecraft": "${minecraft}",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

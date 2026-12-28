@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "dev.rbazo.inscribed.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["TableMixin", "AnvilMixin"],
+  "client": ["PoweredTableMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

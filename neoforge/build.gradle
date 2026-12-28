@@ -1,0 +1,19 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+neoForge {
+    version = neoforge_version
+    runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+    mods {
+        inscribed {
+            sourceSet sourceSets.main
+        }
+    }
+}

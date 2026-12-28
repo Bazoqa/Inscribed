@@ -1,0 +1,27 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mixins]]
+config="inscribed.mixins.json"
+
+[[mods]]
+modId="inscribed"
+version="${version}"
+displayName="Inscribed"
+description="${description}"
+<% if (icon) { %>logoFile="${icon}"<% } %>
+
+[[dependencies.inscribed]]
+modId="neoforge"
+type="required"
+versionRange="[${neo},)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.inscribed]]
+modId="minecraft"
+type="required"
+versionRange="[${minecraft}]"
+ordering="NONE"
+side="BOTH"
