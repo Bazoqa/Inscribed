@@ -59,7 +59,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
     private MaterialCost total;
     private Button apply, clear, manualTab, randomTab;
     private final RandomOffer[] offers = new RandomOffer[3];
-    private boolean randomMode;
+    private boolean randomMode, descriptionShift;
     private int lastRevision = -1;
     private int firstRow;
     private double grab = -1;
@@ -71,6 +71,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
         imageHeight = 228;
     }
 
+    private static final int SHELF_EDGE = 0xFFD6AF74;
     private static final int[] SPINES = {0xFF176963, 0xFF51772D, 0xFF773E96, 0xFF973348, 0xFF30578D};
 
     private final class LevelButton extends Button {
@@ -90,8 +91,9 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
             float target = selected ? 3 : hover ? 2 : 0;
             lift = Mth.approach(lift, target, (now - lastFrame) * 0.03F);
             lastFrame = now;
-            // The hitbox covers the entire motion, including the raised edge.
-            int x = getX() + 1, y = getY() + 3 - Math.round(lift);
+            // At rest the bottom trim shares the shelf edge, including on disabled books.
+            int raised = Math.round(lift);
+            int x = getX() + 1, y = getY() + 3 - raised;
             int w = getWidth() - 2;
             int color = applied ? 0xFF805520 : active ? SPINES[spine]
                     : incompatible ? 0xFF393432 : 0xFF706D66;
@@ -101,7 +103,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
             g.fill(x, y, x + 2, y + 10, 0x36FFFFFF);
             g.fill(x + w - 2, y, x + w, y + 10, 0x49000000);
             g.fill(x, y, x + w, y + 1, trim);
-            g.fill(x, y + 9, x + w, y + 10, trim);
+            g.fill(x, y + 9, x + w, y + 10, raised == 0 ? SHELF_EDGE : trim);
             if (selected) {
                 int gleam = (int) (now / 65 % 40);
                 for (int k = 0; k < 10; k++) {
@@ -111,10 +113,11 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
             }
             var font = InscriptionScreen.this.font;
             int textWidth = font.width(getMessage());
-            float scale = Math.min(1F, (w - 2F) / Math.max(1, textWidth));
+            // Fit wide numerals horizontally without moving their baseline into the bottom trim.
+            float scaleX = Math.min(1F, (w - 1F) / Math.max(1, textWidth));
             g.pose().pushPose();
-            g.pose().translate(x + Math.round((w - textWidth * scale) / 2), y + (scale < 1 ? 3 : 2), 0);
-            g.pose().scale(scale, scale, 1);
+            g.pose().translate(x + Math.round((w - textWidth * scaleX) / 2), y + 2, 0);
+            g.pose().scale(scaleX, 1, 1);
             g.drawString(font, getMessage(), 0, 0, applied ? 0xFFFFDA72 : active ? 0xFFFFEB9D
                     : incompatible ? 0xFF827970 : 0xFFC2BFB8, false);
             g.pose().popPose();
@@ -265,6 +268,8 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
                 firstRow = Math.min(firstRow, maxScroll());
             }
             updateButtons();
+        } else if (!randomMode && EnchantmentDescriptions.available() && descriptionShift != hasShiftDown()) {
+            updateButtons();
         } else if (total == null || total.availableLapis() != menu.available(Items.LAPIS_LAZULI)
                 || !queue.isEmpty() && !total.equals(menu.price(queue.values()))) {
             updateButtons();
@@ -410,7 +415,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
     }
 
     private Component offerCost(Offer offer) {
-        var cost = Component.empty().append(lapisLine(offer.level(), total.availableLapis()));
+        var cost = Component.empty().append(lapisLine(menu.manualLapis(offer), total.availableLapis()));
         var options = offer.catalysts();
         if (options.isEmpty()) return cost;
         var items = Component.empty();
@@ -458,6 +463,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
     }
 
     private void updateButtons() {
+        descriptionShift = hasShiftDown();
         boolean manual = menu.enabled(Rule.MANUAL), random = menu.enabled(Rule.RANDOM);
         manualTab.visible = manualTab.active = manual;
         randomTab.visible = randomTab.active = random;
@@ -516,7 +522,9 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
                 var numeral = max <= 5 ? Component.translatable("enchantment.level." + level)
                         : Component.literal(Integer.toString(level));
                 b.setMessage(numeral);
-                var tip = Component.empty().append(offerName(offer).copy().withStyle(ChatFormatting.WHITE)).append("\n\n");
+                var tip = Component.empty().append(offerName(offer).copy().withStyle(ChatFormatting.WHITE));
+                EnchantmentDescriptions.append(tip, offer);
+                tip.append("\n\n");
                 if (level <= current) tip.append(Component.translatable("inscribed.applied").withStyle(ChatFormatting.GRAY));
                 else if (level > entry.level()) tip.append(Component.translatable("inscribed.locked").withStyle(ChatFormatting.RED));
                 else if (blocked != null) tip.append(blocked.reason().copy().withStyle(ChatFormatting.RED));
@@ -590,7 +598,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
             g.fill(left, top, left + 2, top + 10, selected ? 0xFF416639 : 0xFF878787);
             g.fill(left, top + 10, cardRight, top + 23, 0xFF473527);
             g.fill(left, top + 10, cardRight, top + 12, 0xFF302319);
-            g.fill(left, top + 21, cardRight, top + 22, 0xFFD6AF74);
+            g.fill(left, top + 21, cardRight, top + 22, SHELF_EDGE);
             g.fill(left, top + 22, cardRight, top + 23, 0xFF937044);
         }
         for (var slot : menu.slots) {

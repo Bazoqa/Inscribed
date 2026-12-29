@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -23,11 +24,12 @@ record MaterialCost(int lapis, int availableLapis, List<Ingredient> catalysts) {
         return count;
     }
 
-    static MaterialCost resolve(Inventory inventory, Iterable<InscriptionMenu.Offer> batch) {
+    static MaterialCost resolve(Inventory inventory, Iterable<InscriptionMenu.Offer> batch,
+                                ToIntFunction<InscriptionMenu.Offer> lapisPrice) {
         int lapis = 0;
         var requirements = new ArrayList<List<Item>>();
         for (var offer : batch) {
-            lapis += offer.level();
+            lapis = (int) Math.min(Integer.MAX_VALUE, (long) lapis + lapisPrice.applyAsInt(offer));
             var options = offer.catalysts();
             if (!options.isEmpty()) requirements.add(options);
         }

@@ -3,11 +3,14 @@ package dev.rbazo.inscribed;
 import io.netty.buffer.Unpooled;
 import java.util.List;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.tags.EnchantmentTags;
 import net.minecraft.util.RandomSource;
@@ -15,11 +18,206 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EnchantingTableBlock;
 import net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity;
 
 public class InscriptionTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void manualPrices(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        var registry = test.getLevel().registryAccess().registryOrThrow(Registries.ENCHANTMENT);
+        var efficiency = registry.getHolderOrThrow(Enchantments.EFFICIENCY);
+        var mending = new InscriptionMenu.Offer(1, registry.getHolderOrThrow(Enchantments.MENDING), 1);
+        var swift = new InscriptionMenu.Offer(2, registry.getHolderOrThrow(Enchantments.SWIFT_SNEAK), 3);
+        var fifth = new InscriptionMenu.Offer(0, efficiency, 5);
+        var flags = Rule.settings();
+        int base = Rule.base();
+        var batch = List.of(fifth, mending, swift);
+        try {
+            test.assertTrue(Rule.save(flags & ~Rule.PROGRESSIVE.bit, 1), "Could not select linear prices");
+            var linear = new InscriptionMenu(1, player.getInventory());
+            test.assertTrue(linear.manualLapis(mending) == 1 && linear.manualLapis(swift) == 3
+                    && linear.price(batch).lapis() == 9, "Treasure surcharge applied to linear prices");
+            test.assertTrue(Rule.save(flags | Rule.PROGRESSIVE.bit, 1), "Could not enable progressive prices");
+            var menu = new InscriptionMenu(2, player.getInventory());
+            int[] prices = {1, 3, 6, 10, 15, 21, 28};
+            for (int i = 0; i < prices.length; i++) {
+                var offer = new InscriptionMenu.Offer(0, efficiency, i + 1);
+                test.assertTrue(menu.manualLapis(offer) == prices[i], "Incorrect progressive cost at " + (i + 1));
+            }
+            test.assertTrue(menu.manualLapis(mending) == 3 && menu.manualLapis(swift) == 10
+                    && menu.price(batch).lapis() == 28, "Treasure should cost one extra pricing level");
+            test.assertTrue(Rule.save(flags | Rule.PROGRESSIVE.bit, 2), "Could not set custom prices");
+            var scaled = new InscriptionMenu(3, player.getInventory());
+            test.assertTrue(scaled.price(batch).lapis() == 56, "Incorrect multiplier on progressive costs");
+            test.assertTrue(linear.price(batch).lapis() == 9, "Open menus should retain their synced prices");
+        } finally {
+            test.assertTrue(Rule.save(flags, base), "Failed to restore pricing settings");
+        }
+        test.succeed();
+    }
+
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void customLootTags(GameTestHelper test) {
+        var level = test.getLevel();
+        var tables = level.getServer().reloadableRegistries().get().registryOrThrow(Registries.LOOT_TABLE);
+        var params = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                .create(LootContextParamSets.CHEST);
+        BookTier[] expected = {null, BookTier.COMMON, BookTier.UNCOMMON, BookTier.RARE};
+        for (int i = 0; i < expected.length; i++) {
+            var id = ResourceLocation.fromNamespaceAndPath("examplemod", "chests/test_" + i);
+            var table = tables.getHolder(id).orElseThrow();
+            test.assertTrue(BookTier.forTable(table) == expected[i], "Wrong tier for " + id);
+            boolean changed = false;
+            for (int seed = 1; seed <= 64; seed++) {
+                var drops = table.value().getRandomItems(params, seed);
+                test.assertTrue(drops.size() == 1 && drops.getFirst().is(Items.ENCHANTED_BOOK),
+                        "Unexpected loot in " + id);
+                var stored = EnchantmentHelper.getEnchantmentsForCrafting(drops.getFirst());
+                test.assertTrue(stored.size() == 1, "Expected a single enchantment in " + id);
+                changed |= !stored.keySet().iterator().next().is(Enchantments.MENDING);
+            }
+            test.assertTrue(changed == (i != 0), "Incorrect handling of custom books in " + id);
+        }
+        test.succeed();
+    }
+
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void bonusBooks(GameTestHelper test) {
+        var level = test.getLevel();
+        var params = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                .create(LootContextParamSets.CHEST);
+        var tables = level.getServer().reloadableRegistries();
+        var keys = List.of(BuiltInLootTables.SHIPWRECK_MAP, BuiltInLootTables.SHIPWRECK_SUPPLY,
+                BuiltInLootTables.SHIPWRECK_TREASURE, BuiltInLootTables.RUINED_PORTAL,
+                BuiltInLootTables.UNDERWATER_RUIN_SMALL, BuiltInLootTables.IGLOO_CHEST,
+                BuiltInLootTables.NETHER_BRIDGE, BuiltInLootTables.BURIED_TREASURE,
+                BuiltInLootTables.END_CITY_TREASURE, BuiltInLootTables.VILLAGE_PLAINS_HOUSE);
+        int[] chances = {10, 10, 10, 10, 10, 0, 15, 25, 25, 0};
+        int[] caps = {2, 2, 2, 2, 2, 0, 4, 4, 5, 0};
+        for (int i = 0; i < keys.size(); i++) {
+            var key = keys.get(i);
+            var table = tables.getLootTable(key);
+            test.assertTrue(BookTier.bonusPercent(key.location()) == chances[i], "Wrong chance for " + key);
+            int books = 0;
+            for (int seed = 1; seed <= 1000; seed++) {
+                boolean found = false;
+                for (var stack : table.getRandomItems(params, seed)) {
+                    if (!stack.is(Items.ENCHANTED_BOOK)) continue;
+                    test.assertTrue(!found && stack.getCount() == 1, "Duplicate bonus for " + key);
+                    found = true;
+                    books++;
+                    var stored = EnchantmentHelper.getEnchantmentsForCrafting(stack);
+                    test.assertTrue(stored.size() == 1, "Invalid bonus for " + key);
+                    var choice = stored.keySet().iterator().next();
+                    test.assertTrue(stored.getLevel(choice) <= caps[i]
+                            && (caps[i] == 5 || !choice.is(EnchantmentTags.TREASURE))
+                            && (caps[i] != 2 || choice.value().getMaxLevel() > 1), "Wrong tier for " + key);
+                }
+            }
+            test.assertTrue(chances[i] == 0 ? books == 0 : Math.abs(books - chances[i] * 10) < 60,
+                    "Unexpected book count for " + key + " = " + books);
+        }
+        int settings = Rule.settings();
+        try {
+            test.assertTrue(Rule.save(settings & ~Rule.STRUCTURE_LOOT.bit), "Cannot disable structure loot");
+            for (var key : keys) {
+                for (int seed = 1; seed <= 100; seed++) {
+                    var drops = tables.getLootTable(key).getRandomItems(params, seed);
+                    test.assertTrue(drops.stream().noneMatch(stack -> stack.is(Items.ENCHANTED_BOOK)),
+                            "Bonus still enabled for " + key);
+                }
+            }
+        } finally {
+            test.assertTrue(Rule.save(settings), "Cannot restore test settings");
+        }
+        test.succeed();
+    }
+
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void structureBooks(GameTestHelper test) {
+        var level = test.getLevel();
+        var params = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                .create(LootContextParamSets.CHEST);
+        var tables = level.getServer().reloadableRegistries();
+        var keys = List.of(BuiltInLootTables.SIMPLE_DUNGEON, BuiltInLootTables.BASTION_OTHER,
+                BuiltInLootTables.STRONGHOLD_LIBRARY, BuiltInLootTables.TRIAL_CHAMBERS_REWARD,
+                BuiltInLootTables.TRIAL_CHAMBERS_REWARD_OMINOUS);
+        int[] caps = {2, 4, 5, 4, 5};
+        for (int i = 0; i < keys.size(); i++) {
+            var table = tables.getLootTable(keys.get(i));
+            int cap = caps[i];
+            boolean atCap = false, treasure = false, single = false;
+            for (int seed = 1; seed <= 1024; seed++) {
+                for (var stack : table.getRandomItems(params, seed)) {
+                    if (!stack.is(Items.ENCHANTED_BOOK)) continue;
+                    var stored = EnchantmentHelper.getEnchantmentsForCrafting(stack);
+                    test.assertTrue(stored.size() == 1, "Expected one enchantment in " + keys.get(i));
+                    var choice = stored.keySet().iterator().next();
+                    int rank = stored.getLevel(choice);
+                    test.assertTrue(rank >= 1 && rank <= Math.min(cap, choice.value().getMaxLevel()),
+                            "Invalid book level in " + keys.get(i));
+                    atCap |= rank == cap;
+                    treasure |= choice.is(EnchantmentTags.TREASURE);
+                    single |= choice.value().getMaxLevel() == 1;
+                    test.assertTrue(cap == 5 || !treasure, "Unexpected treasure in " + keys.get(i));
+                    test.assertTrue(cap > 2 || !single, "Single-level enchantment in Tier I");
+                }
+            }
+            test.assertTrue(atCap && (cap == 2 || single) && (cap < 5 || treasure),
+                    "Missing tier outcomes in " + keys.get(i));
+        }
+        test.succeed();
+    }
+
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void librarians(GameTestHelper test) {
+        var level = test.getLevel();
+        var book = new ItemStack(Items.ENCHANTED_BOOK);
+        book.enchant(level.registryAccess().registryOrThrow(Registries.ENCHANTMENT)
+                .getHolderOrThrow(Enchantments.EFFICIENCY), 3);
+        test.assertTrue(java.util.Arrays.stream(net.minecraft.world.entity.npc.VillagerTrades.TRADES
+                .get(VillagerProfession.LIBRARIAN).get(1)).anyMatch(BookSale.class::isInstance),
+                "Standard librarian book sale was not detected");
+        for (int rank = 1; rank <= 5; rank++) {
+            boolean found = false;
+            for (int seed = 0; seed < 32; seed++) {
+                var villager = EntityType.VILLAGER.create(level);
+                villager.setVillagerData(villager.getVillagerData()
+                        .setProfession(VillagerProfession.LIBRARIAN).setLevel(rank));
+                villager.getRandom().setSeed(seed);
+                var offers = villager.getOffers();
+                test.assertTrue(offers.size() == (rank == 5 ? 1 : 2), "Missing offer at rank " + rank);
+                for (var offer : offers) {
+                    var result = offer.getResult();
+                    test.assertTrue(!result.is(Items.ENCHANTED_BOOK), "Book sale at rank " + rank);
+                    found |= switch (rank) {
+                        case 1 -> result.is(Items.CHISELED_BOOKSHELF) && offer.getCostA().getCount() == 8;
+                        case 2 -> result.is(Items.LANTERN);
+                        case 3 -> result.is(Items.EMERALD) && result.getCount() == 4
+                                && offer.satisfiedBy(book, ItemStack.EMPTY);
+                        case 4 -> result.is(Items.ENCHANTING_TABLE) && offer.getCostA().getCount() == 24;
+                        case 5 -> result.is(Items.NAME_TAG);
+                        default -> false;
+                    };
+                }
+            }
+            test.assertTrue(found, "Expected librarian offer missing at rank " + rank);
+        }
+        test.succeed();
+    }
+
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void library(GameTestHelper test) {
         var level = test.getLevel();
@@ -29,6 +227,8 @@ public class InscriptionTests implements FabricGameTest {
         level.setBlockAndUpdate(table, Blocks.ENCHANTING_TABLE.defaultBlockState());
         var provider = level.getBlockState(table).getMenuProvider(level, table);
         var menu = (InscriptionMenu) provider.createMenu(1, player.getInventory(), player);
+        // Exercise progressive payments and catalyst allocation regardless of the server default.
+        menu.setData(0, Rule.settings() | Rule.PROGRESSIVE.bit);
         var registry = level.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
         var efficiency = registry.getHolderOrThrow(Enchantments.EFFICIENCY);
         var fortune = registry.getHolderOrThrow(Enchantments.FORTUNE);
@@ -62,7 +262,7 @@ public class InscriptionTests implements FabricGameTest {
                 });
         menu.getSlot(0).set(tool);
         menu.getSlot(1).set(book);
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 9));
         menu.broadcastChanges();
         test.assertTrue(menu.library().size() == 1 && menu.library().getFirst().level() == 3, "Expected one Efficiency row up to III");
         int third = menu.library().getLast().buttonId();
@@ -92,7 +292,7 @@ public class InscriptionTests implements FabricGameTest {
         menu.broadcastChanges();
         int fortuneII = menu.library().stream().filter(o -> o.enchantment().equals(fortune)).findFirst().orElseThrow().buttonId();
         test.assertTrue(!menu.applyBatch(player, List.of(third, fortuneII)) && !tool.isEnchanted()
-                && inventory.getItem(9).getCount() == 6 && !inventory.getItem(10).isEmpty(), "Queue exceeded total capacity");
+                && inventory.getItem(9).getCount() == 9 && !inventory.getItem(10).isEmpty(), "Queue exceeded total capacity");
         menu.getSlot(1).set(book);
         inventory.setItem(10, ItemStack.EMPTY);
         var upgraded = tool.copy();
@@ -109,7 +309,7 @@ public class InscriptionTests implements FabricGameTest {
         test.assertTrue(menu.power() == 10 && menu.fits(List.of(efficiencyRow)), "Five shelves should support III");
         level.setBlockAndUpdate(table.offset(1, 1, 0), Blocks.STONE.defaultBlockState());
         test.assertTrue(!menu.applyBatch(player, List.of(third)) && menu.power() == 8 && !tool.isEnchanted()
-                && inventory.getItem(9).getCount() == 6, "Blocked shelf did not invalidate a pending enchantment");
+                && inventory.getItem(9).getCount() == 9, "Blocked shelf did not invalidate a pending enchantment");
         level.setBlockAndUpdate(table.offset(1, 1, 0), Blocks.AIR.defaultBlockState());
         for (int i = 4; i < 10; i++) {
             level.setBlockAndUpdate(table.offset(lower.get(i)), Blocks.BOOKSHELF.defaultBlockState());
@@ -133,13 +333,13 @@ public class InscriptionTests implements FabricGameTest {
             if (tier >= 2) target.enchant(fortune, 1);
             if (tier == 3) target.enchant(unbreakingForXp, 3);
             menu.getSlot(0).set(target);
-            inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 3));
+            inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
             int price = withInexperienced ? 0 : tier;
             test.assertTrue(menu.manualXp(List.of(efficiencyRow)) == price, "Wrong manual XP tier " + tier);
             if (price > 0) {
                 player.experienceLevel = price - 1;
                 test.assertTrue(!menu.applyBatch(player, List.of(third)) && player.experienceLevel == price - 1
-                        && target.getEnchantments().getLevel(efficiency) == 0 && inventory.getItem(9).getCount() == 3,
+                        && target.getEnchantments().getLevel(efficiency) == 0 && inventory.getItem(9).getCount() == 6,
                         "Insufficient XP should leave materials and equipment untouched");
             }
             player.experienceLevel = price;
@@ -179,7 +379,7 @@ public class InscriptionTests implements FabricGameTest {
         test.assertTrue(menu.applyBatch(player, List.of(third)) && inventory.getItem(10).getCount() == 2,
                 "An unrelated catalyst was consumed or blocked enchanting");
         menu.getSlot(0).set(tool);
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 3));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
         inventory.setItem(10, ItemStack.EMPTY);
 
         var shelf = (ChiseledBookShelfBlockEntity) level.getBlockEntity(upper);
@@ -200,7 +400,7 @@ public class InscriptionTests implements FabricGameTest {
         shelf.setItem(0, libraryBook);
         test.assertTrue(menu.applyBatch(player, List.of(choice)), "Custom catalyst failed");
         test.assertTrue(inventory.getItem(10).getCount() == 1 && inventory.getItem(9).isEmpty(),
-                "Expected exactly one amethyst shard and three lapis to be spent");
+                "Expected exactly one amethyst shard and six lapis to be spent");
         test.assertTrue(tool.getEnchantments().getLevel(fortune) == 3 && shelf.getItem(0).is(Items.ENCHANTED_BOOK),
                 "Lost shelf book or failed to apply Fortune");
         var silkBook = new ItemStack(Items.ENCHANTED_BOOK);
@@ -213,19 +413,19 @@ public class InscriptionTests implements FabricGameTest {
         var fresh = new ItemStack(Items.DIAMOND_PICKAXE);
         menu.getSlot(0).set(fresh);
         menu.getSlot(1).set(book);
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 5));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 11));
         shelf.setItem(1, silkBook);
         menu.broadcastChanges();
         int silkId = menu.library().stream().filter(o -> o.enchantment().equals(silk)).findFirst().orElseThrow().buttonId();
         var batch = List.of(third, choice);
         test.assertTrue(!menu.applyBatch(player, batch), "Overspent lapis");
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 10));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 16));
         test.assertTrue(!menu.applyBatch(player, List.of(third, third - 1)), "Duplicate selection accepted");
         test.assertTrue(!menu.applyBatch(player, List.of(third, choice, silkId)), "Conflicting batch accepted");
         test.assertTrue(!menu.applyBatch(player, List.of(third, -1)), "Invalid offer accepted");
         shelf.removeItemNoUpdate(0);
         test.assertTrue(!menu.applyBatch(player, batch), "Stale queue accepted");
-        test.assertTrue(!fresh.isEnchanted() && inventory.getItem(9).getCount() == 10
+        test.assertTrue(!fresh.isEnchanted() && inventory.getItem(9).getCount() == 16
                 && inventory.getItem(10).getCount() == 1, "Failed batch spent materials or modified equipment");
         shelf.setItem(0, libraryBook);
         player.containerMenu = menu;
@@ -257,7 +457,7 @@ public class InscriptionTests implements FabricGameTest {
         var pick = new ItemStack(Items.IRON_PICKAXE);
         menu.getSlot(0).set(pick);
         menu.getSlot(1).set(durabilityBook);
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 10));
         menu.broadcastChanges();
         int index = menu.library().stream().filter(o -> o.enchantment().equals(unbreaking))
                 .findFirst().orElseThrow().index();
@@ -280,7 +480,7 @@ public class InscriptionTests implements FabricGameTest {
             inventory.setItem(10, stack);
             test.assertTrue(menu.applyBatch(player, List.of(offer.buttonId()))
                     && pick.getEnchantments().getLevel(unbreaking) == rank
-                    && inventory.getItem(9).getCount() == lapis - rank
+                    && inventory.getItem(9).getCount() == lapis - List.of(1, 3, 6).get(rank - 1)
                     && inventory.getItem(10).getCount() == 1, "Wrong Unbreaking cost or result");
         }
         // One batch draws three different catalysts and split lapis from main inventory and hotbar.
@@ -291,7 +491,7 @@ public class InscriptionTests implements FabricGameTest {
         var mixedTool = new ItemStack(Items.DIAMOND_PICKAXE);
         menu.getSlot(0).set(mixedTool);
         inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
-        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 7));
+        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 23));
         inventory.setItem(10, new ItemStack(Items.AMETHYST_SHARD));
         inventory.setItem(1, new ItemStack(Items.OBSIDIAN));
         inventory.offhand.set(0, new ItemStack(Items.ECHO_SHARD));
@@ -299,7 +499,7 @@ public class InscriptionTests implements FabricGameTest {
         var mixed = List.of(third + 2, choice, (index << 8) | 3);
         int beforeMixed = player.experienceLevel;
         test.assertTrue(!menu.applyBatch(player, mixed) && !mixedTool.isEnchanted()
-                && inventory.getItem(9).getCount() == 6 && inventory.getItem(0).getCount() == 7
+                && inventory.getItem(9).getCount() == 6 && inventory.getItem(0).getCount() == 23
                 && inventory.getItem(10).is(Items.AMETHYST_SHARD) && inventory.getItem(1).is(Items.OBSIDIAN)
                 && player.experienceLevel == beforeMixed, "Used offhand or spent part of a failed batch");
         inventory.setItem(11, new ItemStack(Items.ECHO_SHARD));
@@ -343,6 +543,24 @@ public class InscriptionTests implements FabricGameTest {
                     && menu.clue(tier) == registry.getHolder(vanilla.enchantClue[tier]).orElse(null)
                     && menu.clueLevel(tier) == vanilla.levelClue[tier], "Wrong vanilla offer " + tier);
         }
+        test.assertTrue(menu.randomLapis(0) == 4 && menu.randomLapis(1) == 8 && menu.randomLapis(2) == 16,
+                "Expected 4, 8 and 16 lapis for random offers");
+        var originalPrices = Rule.randomCosts();
+        var customPrices = List.of(9, 5, 0);
+        InscriptionMenu custom;
+        try {
+            test.assertTrue(!Rule.save(Rule.settings(), Rule.base(), List.of(1, -1, 3)), "Accepted a negative price");
+            test.assertTrue(!Rule.save(Rule.settings(), 0), "Accepted a zero manual multiplier");
+            test.assertTrue(Rule.save(Rule.settings(), Rule.base(), customPrices), "Cannot save custom random prices");
+            custom = (InscriptionMenu) provider.createMenu(4, inventory, player);
+            for (int tier = 0; tier < 3; tier++) {
+                test.assertTrue(custom.randomLapis(tier) == customPrices.get(tier), "Wrong price for tier " + tier);
+                test.assertTrue(custom.randomXp(tier) == menu.randomXp(tier), "Lapis prices changed XP");
+            }
+            test.assertTrue(menu.randomLapis(2) == 16, "Open menu lost its synced prices");
+        } finally {
+            test.assertTrue(Rule.save(Rule.settings(), Rule.base(), originalPrices), "Cannot restore random prices");
+        }
         int roll = menu.randomCost(2);
         int button = menu.randomButton(2);
         player.experienceLevel = 0;
@@ -352,6 +570,11 @@ public class InscriptionTests implements FabricGameTest {
         }
         test.assertTrue(menu.library().isEmpty() && roll == 30 && menu.canRoll(2), "Bookless level 30 roll unavailable");
         test.assertTrue(!menu.clickMenuButton(player, -1), "Negative tier accepted");
+        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 14));
+        test.assertTrue(!menu.canRoll(2) && !menu.clickMenuButton(player, button)
+                && menu.available(Items.LAPIS_LAZULI) == 15 && !plain.isEnchanted(),
+                "Bottom offer accepted fewer than 16 lapis or charged on failure");
+        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 63));
         int spent = menu.randomLapis(2);
         int xpSpent = menu.randomXp(2);
         var expected = EnchantmentHelper.selectEnchantment(RandomSource.create(player.getEnchantmentSeed() + 2),
@@ -384,6 +607,16 @@ public class InscriptionTests implements FabricGameTest {
                     && menu.available(Items.LAPIS_LAZULI) == lapisBefore - menu.randomLapis(tier)
                     && player.experienceLevel == xpBefore - menu.randomXp(tier), "Wrong tier payment or clue " + tier);
         }
+        var savedLapis = inventory.removeItemNoUpdate(0);
+        custom.getSlot(0).set(new ItemStack(Items.DIAMOND_PICKAXE));
+        custom.broadcastChanges();
+        int xpBeforeFreeRoll = player.experienceLevel;
+        test.assertTrue(custom.available(Items.LAPIS_LAZULI) == 0 && custom.canRoll(2)
+                && custom.clickMenuButton(player, custom.randomButton(2))
+                && custom.getSlot(0).getItem().isEnchanted()
+                && player.experienceLevel == xpBeforeFreeRoll - custom.randomXp(2),
+                "Zero-lapis offer should only charge XP");
+        inventory.setItem(0, savedLapis);
         int survivalPrice = menu.randomXp(2);
         int survivalLapis = menu.randomLapis(2);
         int remaining = menu.available(Items.LAPIS_LAZULI);

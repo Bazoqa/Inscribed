@@ -44,10 +44,12 @@ public final class InscriptionMenu extends AbstractContainerMenu {
     private final ContainerLevelAccess access;
     private final List<Holder.Reference<Enchantment>> registry;
     private final int[] levels;
+    private final DataSlot baseLapis = DataSlot.standalone();
     private final DataSlot rules = DataSlot.standalone();
     private final DataSlot power = DataSlot.standalone();
     private final Inventory inventory;
-    private final int[] lapis = {1, 2, 3};
+    private final int[] lapis = Rule.randomCosts().stream().mapToInt(Integer::intValue).toArray();
+    private int vanillaFuel = 3;
     private final DataSlot freeXp = DataSlot.standalone();
     private final DataSlot inexperienced = DataSlot.standalone();
     private final int[] costs = new int[3], clues = {-1, -1, -1}, clueLevels = new int[3];
@@ -75,6 +77,7 @@ public final class InscriptionMenu extends AbstractContainerMenu {
         this.access = access;
         this.inventory = inventory;
         addDataSlot(rules).set(Rule.settings());
+        addDataSlot(baseLapis).set(Rule.base());
         addDataSlot(power);
         addDataSlot(freeXp);
         addDataSlot(inexperienced);
@@ -180,7 +183,7 @@ public final class InscriptionMenu extends AbstractContainerMenu {
         return power() == MAX_POWER || capacityUsed(batch) <= power();
     }
 
-    // Manual enchanting checks mod presence. Vanilla rolls use Inexperienced's own settings.
+    // The temporary vanilla menu still needs the fuel expected by Inexperienced.
     private void readOptionalCosts() {
         try {
             var mod = Class.forName("dev.rbazo.inexperienced.Inexperienced");
@@ -189,7 +192,9 @@ public final class InscriptionMenu extends AbstractContainerMenu {
             var type = settings.getClass();
             var cost = type.getMethod("lapisCost", int.class);
             if ((boolean) type.getMethod("xpFreeEnchanting").invoke(settings)) {
-                for (int i = 0; i < 3; i++) lapis[i] = (int) cost.invoke(settings, i + 1);
+                for (int tier = 1; tier <= 3; tier++) {
+                    vanillaFuel = Math.max(vanillaFuel, (int) cost.invoke(settings, tier));
+                }
                 freeXp.set(1);
             }
         } catch (ClassNotFoundException absent) {
@@ -207,8 +212,7 @@ public final class InscriptionMenu extends AbstractContainerMenu {
                 && ItemStack.matches(item, vanilla.getSlot(0).getItem())) return;
         lastShelfCount = shelves;
         vanilla = new EnchantmentMenu(containerId, inventory, access);
-        int fuel = Math.max(lapis[0], Math.max(lapis[1], lapis[2]));
-        vanilla.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, fuel));
+        vanilla.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, vanillaFuel));
         vanilla.getSlot(0).set(item.copy());
         runeSeed.set((short) seed);
         for (int i = 0; i < 3; i++) {
@@ -223,7 +227,9 @@ public final class InscriptionMenu extends AbstractContainerMenu {
     public int randomButton(int tier) { return offerVersion.get() * 3 + tier; }
     public int runeSeed() { return runeSeed.get(); }
     public int randomCost(int tier) { return costs[tier]; }
-    public int randomLapis(int tier) { return lapis[tier]; }
+    public int randomLapis(int tier) {
+        return lapis[tier];
+    }
     public int randomXp(int tier) { return freeXp.get() != 0 ? 0 : tier + 1; }
     public int clueLevel(int tier) { return clueLevels[tier]; }
 
@@ -330,8 +336,15 @@ public final class InscriptionMenu extends AbstractContainerMenu {
         return false;
     }
 
+    int manualLapis(Offer offer) {
+        int level = offer.level();
+        if (!enabled(Rule.PROGRESSIVE)) return baseLapis.get() * level;
+        if (offer.enchantment().is(EnchantmentTags.TREASURE)) level++;
+        return baseLapis.get() * (level * (level + 1) / 2);
+    }
+
     MaterialCost price(Iterable<Offer> batch) {
-        return MaterialCost.resolve(inventory, batch);
+        return MaterialCost.resolve(inventory, batch, this::manualLapis);
     }
 
     int available(Item item) {

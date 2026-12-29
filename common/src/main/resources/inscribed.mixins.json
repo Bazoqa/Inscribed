@@ -2,7 +2,7 @@
   "required": true,
   "package": "dev.rbazo.inscribed.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["TableMixin", "AnvilMixin"],
+  "mixins": ["TableMixin", "AnvilMixin", "BookSaleMixin", "TypeSpecificTradeAccessor", "VillagerMixin", "LootTableMixin"],
   "client": ["PoweredTableMixin"],
   "injectors": { "defaultRequire": 1 }
 }
