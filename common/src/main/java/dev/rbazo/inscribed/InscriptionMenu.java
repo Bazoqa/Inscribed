@@ -337,18 +337,26 @@ public final class InscriptionMenu extends AbstractContainerMenu {
     }
 
     int manualLapis(Offer offer) {
-        int level = offer.level();
-        if (!enabled(Rule.PROGRESSIVE)) return baseLapis.get() * level;
-        if (offer.enchantment().is(EnchantmentTags.TREASURE)) level++;
-        return baseLapis.get() * (level * (level + 1) / 2);
+        return baseLapis.get() * offer.level();
     }
 
     MaterialCost price(Iterable<Offer> batch) {
-        return MaterialCost.resolve(inventory, batch, this::manualLapis);
+        int lapis = 0;
+        var requirements = new ArrayList<List<Item>>();
+        for (var offer : batch) {
+            lapis = (int) Math.min(Integer.MAX_VALUE, (long) lapis + manualLapis(offer));
+            var options = offer.catalysts();
+            if (!options.isEmpty()) requirements.add(options);
+        }
+        return MaterialCost.allocate(inventory, lapis, requirements);
     }
 
     int available(Item item) {
-        return MaterialCost.count(inventory, item);
+        int count = 0;
+        for (var stack : inventory.items) {
+            if (stack.is(item)) count += stack.getCount();
+        }
+        return count;
     }
 
     public int manualXp(Iterable<Offer> batch) {

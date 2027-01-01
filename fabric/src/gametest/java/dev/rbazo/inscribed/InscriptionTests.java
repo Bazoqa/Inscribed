@@ -40,22 +40,13 @@ public class InscriptionTests implements FabricGameTest {
         int base = Rule.base();
         var batch = List.of(fifth, mending, swift);
         try {
-            test.assertTrue(Rule.save(flags & ~Rule.PROGRESSIVE.bit, 1), "Could not select linear prices");
+            test.assertTrue(Rule.save(flags, 1), "Could not select linear prices");
             var linear = new InscriptionMenu(1, player.getInventory());
             test.assertTrue(linear.manualLapis(mending) == 1 && linear.manualLapis(swift) == 3
                     && linear.price(batch).lapis() == 9, "Treasure surcharge applied to linear prices");
-            test.assertTrue(Rule.save(flags | Rule.PROGRESSIVE.bit, 1), "Could not enable progressive prices");
-            var menu = new InscriptionMenu(2, player.getInventory());
-            int[] prices = {1, 3, 6, 10, 15, 21, 28};
-            for (int i = 0; i < prices.length; i++) {
-                var offer = new InscriptionMenu.Offer(0, efficiency, i + 1);
-                test.assertTrue(menu.manualLapis(offer) == prices[i], "Incorrect progressive cost at " + (i + 1));
-            }
-            test.assertTrue(menu.manualLapis(mending) == 3 && menu.manualLapis(swift) == 10
-                    && menu.price(batch).lapis() == 28, "Treasure should cost one extra pricing level");
-            test.assertTrue(Rule.save(flags | Rule.PROGRESSIVE.bit, 2), "Could not set custom prices");
-            var scaled = new InscriptionMenu(3, player.getInventory());
-            test.assertTrue(scaled.price(batch).lapis() == 56, "Incorrect multiplier on progressive costs");
+            test.assertTrue(Rule.save(flags, 2), "Could not set custom prices");
+            var scaled = new InscriptionMenu(2, player.getInventory());
+            test.assertTrue(scaled.price(batch).lapis() == 18, "Expected two lapis per level");
             test.assertTrue(linear.price(batch).lapis() == 9, "Open menus should retain their synced prices");
         } finally {
             test.assertTrue(Rule.save(flags, base), "Failed to restore pricing settings");
@@ -227,8 +218,7 @@ public class InscriptionTests implements FabricGameTest {
         level.setBlockAndUpdate(table, Blocks.ENCHANTING_TABLE.defaultBlockState());
         var provider = level.getBlockState(table).getMenuProvider(level, table);
         var menu = (InscriptionMenu) provider.createMenu(1, player.getInventory(), player);
-        // Exercise progressive payments and catalyst allocation regardless of the server default.
-        menu.setData(0, Rule.settings() | Rule.PROGRESSIVE.bit);
+        menu.setData(1, 2); // Charge two lapis per level for payment and catalyst tests.
         var registry = level.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
         var efficiency = registry.getHolderOrThrow(Enchantments.EFFICIENCY);
         var fortune = registry.getHolderOrThrow(Enchantments.FORTUNE);
@@ -457,7 +447,7 @@ public class InscriptionTests implements FabricGameTest {
         var pick = new ItemStack(Items.IRON_PICKAXE);
         menu.getSlot(0).set(pick);
         menu.getSlot(1).set(durabilityBook);
-        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 10));
+        inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 12));
         menu.broadcastChanges();
         int index = menu.library().stream().filter(o -> o.enchantment().equals(unbreaking))
                 .findFirst().orElseThrow().index();
@@ -480,7 +470,7 @@ public class InscriptionTests implements FabricGameTest {
             inventory.setItem(10, stack);
             test.assertTrue(menu.applyBatch(player, List.of(offer.buttonId()))
                     && pick.getEnchantments().getLevel(unbreaking) == rank
-                    && inventory.getItem(9).getCount() == lapis - List.of(1, 3, 6).get(rank - 1)
+                    && inventory.getItem(9).getCount() == lapis - 2 * rank
                     && inventory.getItem(10).getCount() == 1, "Wrong Unbreaking cost or result");
         }
         // One batch draws three different catalysts and split lapis from main inventory and hotbar.
@@ -491,7 +481,7 @@ public class InscriptionTests implements FabricGameTest {
         var mixedTool = new ItemStack(Items.DIAMOND_PICKAXE);
         menu.getSlot(0).set(mixedTool);
         inventory.setItem(9, new ItemStack(Items.LAPIS_LAZULI, 6));
-        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 23));
+        inventory.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 18));
         inventory.setItem(10, new ItemStack(Items.AMETHYST_SHARD));
         inventory.setItem(1, new ItemStack(Items.OBSIDIAN));
         inventory.offhand.set(0, new ItemStack(Items.ECHO_SHARD));
@@ -499,7 +489,7 @@ public class InscriptionTests implements FabricGameTest {
         var mixed = List.of(third + 2, choice, (index << 8) | 3);
         int beforeMixed = player.experienceLevel;
         test.assertTrue(!menu.applyBatch(player, mixed) && !mixedTool.isEnchanted()
-                && inventory.getItem(9).getCount() == 6 && inventory.getItem(0).getCount() == 23
+                && inventory.getItem(9).getCount() == 6 && inventory.getItem(0).getCount() == 18
                 && inventory.getItem(10).is(Items.AMETHYST_SHARD) && inventory.getItem(1).is(Items.OBSIDIAN)
                 && player.experienceLevel == beforeMixed, "Used offhand or spent part of a failed batch");
         inventory.setItem(11, new ItemStack(Items.ECHO_SHARD));

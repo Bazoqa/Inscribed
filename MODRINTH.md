@@ -33,13 +33,7 @@ At 15 shelves, a ring of runes appears above the table. You now have **unlimited
 
 ### Manual Inscription Costs
 
-| Selected level | I | II | III | IV | V |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Default | 1 | 2 | 3 | 4 | 5 |
-| Progressive | 1 | 3 | 6 | 10 | 15 |
-| Progressive, treasure | 3 | 6 | 10 | 15 | 21 |
-
-By default, each level costs one lapis. Upgrades cost the full price of the new level. With **Progressive Lapis Costs** enabled, treasure enchantments cost one level higher. Mending I costs 3 lapis and still applies at level I.
+**Lapis Cost per Level** defaults to 1 for all enchantments, including treasure enchantments. Mending I costs 1 lapis and Swift Sneak III costs 3. Upgrades cost the full price of the new level.
 
 The table takes materials from your inventory and charges 1–3 XP levels for the whole selection, based on the finished item's capacity usage.
 
@@ -105,8 +99,7 @@ Use the NeoForge configuration screen or edit `config/inscribed-server.propertie
 | --- | --- | --- |
 | Manual | Manual Inscription | Enabled |
 | Manual | Upgrade Existing Enchantments | Enabled |
-| Manual | Progressive Lapis Costs | Disabled |
-| Manual | Base Lapis Cost | 1 |
+| Manual | Lapis Cost per Level | 1 |
 | Random | Random Inscription | Enabled |
 | Random | Enchant Plain Books | Disabled |
 | Random | Top Offer Lapis Cost | 4 |

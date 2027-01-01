@@ -13,11 +13,10 @@ public enum Rule {
     BOOKS("allowEnchantingBooks", false),
     UPGRADES("allowEnchantmentUpgrades", true),
     LIBRARIANS("modifyLibrarianTrades", true),
-    STRUCTURE_LOOT("modifyStructureLoot", true),
-    PROGRESSIVE("enableProgressiveLapisCosts", false);
+    STRUCTURE_LOOT("modifyStructureLoot", true);
 
     public enum Section {
-        MANUAL_INSCRIPTION("Manual Inscription", MANUAL, UPGRADES, PROGRESSIVE),
+        MANUAL_INSCRIPTION("Manual Inscription", MANUAL, UPGRADES),
         RANDOM_INSCRIPTION("Random Inscription", RANDOM, BOOKS),
         WORLD("World", LIBRARIANS, STRUCTURE_LOOT);
 
@@ -96,6 +95,7 @@ public enum Rule {
         randomCosts = java.util.stream.IntStream.range(0, RANDOM_KEYS.size())
                 .mapToObj(i -> readCost(properties, RANDOM_KEYS.get(i), RANDOM_DEFAULTS.get(i))).toList();
         boolean rewrite = !properties.containsKey(BASE) || !properties.keySet().containsAll(RANDOM_KEYS)
+                || properties.containsKey("enableProgressiveLapisCosts")
                 || properties.containsKey("minimumTreasureLapisCost");
         for (Rule rule : values()) {
             String raw = properties.getProperty(rule.key);
@@ -114,13 +114,13 @@ public enum Rule {
         return save(flags, base);
     }
 
-    public static boolean save(int flags, int multiplier) {
-        return save(flags, multiplier, randomCosts);
+    public static boolean save(int flags, int lapisPerLevel) {
+        return save(flags, lapisPerLevel, randomCosts);
     }
 
-    public static boolean save(int flags, int multiplier, List<Integer> prices) {
+    public static boolean save(int flags, int lapisPerLevel, List<Integer> prices) {
         prices = List.copyOf(prices);
-        if (multiplier < 1 || multiplier > Short.MAX_VALUE || prices.size() != RANDOM_KEYS.size()
+        if (lapisPerLevel < 1 || lapisPerLevel > Short.MAX_VALUE || prices.size() != RANDOM_KEYS.size()
                 || prices.stream().anyMatch(cost -> cost < 0 || cost > Short.MAX_VALUE))
             return false;
         try {
@@ -134,7 +134,7 @@ public enum Rule {
                         text.append(rule.key).append('=').append(rule.enabled(flags)).append('\n');
                     }
                     if (section == Section.MANUAL_INSCRIPTION) {
-                        text.append(BASE).append('=').append(multiplier).append('\n');
+                        text.append(BASE).append('=').append(lapisPerLevel).append('\n');
                     } else if (section == Section.RANDOM_INSCRIPTION) {
                         for (int i = 0; i < prices.size(); i++) {
                             text.append(RANDOM_KEYS.get(i)).append('=').append(prices.get(i)).append('\n');
@@ -146,7 +146,7 @@ public enum Rule {
             } finally {
                 Files.deleteIfExists(temp);
             }
-            base = multiplier;
+            base = lapisPerLevel;
             randomCosts = prices;
             settings = flags;
             return true;

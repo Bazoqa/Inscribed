@@ -485,8 +485,8 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
             selector.compact = entry != null && compact(entry);
             if (selector.compact) configureSelector(selector, entry);
             previous[i].visible = next[i].visible = max > LEVELS_PER_PAGE;
-            previous[i].active = previous[i].visible && !randomMode && (selector.compact ? selector.level > selector.minimum : page > 0);
-            next[i].active = next[i].visible && !randomMode && (selector.compact
+            previous[i].active = previous[i].visible && (selector.compact ? selector.level > selector.minimum : page > 0);
+            next[i].active = next[i].visible && (selector.compact
                     ? selector.level < selector.maximum : (page + 1) * LEVELS_PER_PAGE < max);
             int y = topPos + cardY(i) + 9;
             int x = leftPos + cardX(i);
@@ -509,7 +509,7 @@ public final class InscriptionScreen extends AbstractContainerScreen<Inscription
                 int level = offer.level();
                 int current = equipment.getEnchantments().getLevel(entry.enchantment());
                 boolean selected = offer.equals(queue.get(entry.index()));
-                b.active = !randomMode && blocked == null && level > current && level <= entry.level();
+                b.active = blocked == null && level > current && level <= entry.level();
                 int binding = selector.compact ? entry.index() * 256 : offer.buttonId();
                 if (b.binding != binding) {
                     b.binding = binding;

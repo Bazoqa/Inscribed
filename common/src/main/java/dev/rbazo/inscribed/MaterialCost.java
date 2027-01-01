@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.ToIntFunction;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -15,26 +14,6 @@ import net.minecraft.world.item.Items;
 // A snapshot shared by the preview and the server's final payment check.
 record MaterialCost(int lapis, int availableLapis, List<Ingredient> catalysts) {
     record Ingredient(Item item, int needed, int available) {}
-
-    static int count(Inventory inventory, Item item) {
-        int count = 0;
-        for (var stack : inventory.items) {
-            if (stack.is(item)) count += stack.getCount();
-        }
-        return count;
-    }
-
-    static MaterialCost resolve(Inventory inventory, Iterable<InscriptionMenu.Offer> batch,
-                                ToIntFunction<InscriptionMenu.Offer> lapisPrice) {
-        int lapis = 0;
-        var requirements = new ArrayList<List<Item>>();
-        for (var offer : batch) {
-            lapis = (int) Math.min(Integer.MAX_VALUE, (long) lapis + lapisPrice.applyAsInt(offer));
-            var options = offer.catalysts();
-            if (!options.isEmpty()) requirements.add(options);
-        }
-        return allocate(inventory, lapis, requirements);
-    }
 
     static MaterialCost allocate(Inventory inventory, int lapis, List<List<Item>> requirements) {
         var stock = new HashMap<Item, Integer>();

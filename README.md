@@ -72,7 +72,7 @@ At **30/30 Table Power**, a ring of runes appears above the table and Manual Ins
 
 ### Manual Inscription
 
-You pay lapis for the full level you select. By default each level costs one lapis, including treasure enchantments. With progressive costs enabled, levels I through V cost 1, 3, 6, 10 and 15 lapis. Treasure enchantments count as one level higher for pricing only, so Mending I costs 3 and Swift Sneak III costs 10. Both pricing modes use the base cost as a multiplier. XP is charged once for the whole selection, based on the finished item’s capacity usage. The same prices apply at maximum power.
+You pay lapis for the full level you select. By default each level costs one lapis, including treasure enchantments. Upgrades cost the full price of the new level. XP is charged once for the whole selection, based on the finished item’s capacity usage. The same prices apply at maximum power.
 
 | Capacity used | Survival XP levels spent |
 | ---: | ---: |
@@ -96,8 +96,7 @@ Both loaders generate `config/inscribed-server.properties` at startup. Restart a
 | --- | --- | --- |
 | `enableManualInscription` | `true` | Choose enchantments from your reusable books. |
 | `allowEnchantmentUpgrades` | `true` | Raise existing levels through Manual Inscription. Disabling this still allows adding new compatible enchantments. |
-| `enableProgressiveLapisCosts` | `false` | Use progressive prices and count treasure enchantments one level higher for lapis only. |
-| `baseLapisCost` | `1` | Multiply each manual price by this amount (1–32767). |
+| `baseLapisCost` | `1` | Lapis per enchantment level for Manual Inscription (1–32767). |
 | `enableRandomInscription` | `true` | Choose among vanilla enchanting offers. |
 | `allowEnchantingBooks` | `false` | Enchant a plain book in the left slot through Random Inscription. Requires Random Inscription to be enabled. |
 | `randomTopLapisCost` | `4` | Lapis for the top random offer (0–32767). |
@@ -106,7 +105,7 @@ Both loaders generate `config/inscribed-server.properties` at startup. Restart a
 | `modifyLibrarianTrades` | `true` | Replace librarian enchanted book sales when generating new offers. Existing offers stay unchanged. |
 | `modifyStructureLoot` | `true` | Roll enchanted books by structure tier and add bonus books to selected chests. Disable to keep vanilla book rewards. |
 
-The NeoForge screen groups settings under Manual, Random and World. Existing configurations keep their saved progressive setting. The table shows only enabled tabs. Turning off both methods disables enchanting at the table. Manual inscription always preserves enchanted books, including those on shelves. Anvil restrictions are fixed.
+The NeoForge screen groups settings under Manual, Random and World. The table shows only enabled tabs. Turning off both methods disables enchanting at the table. Manual inscription always preserves enchanted books, including those on shelves. Anvil restrictions are fixed.
 
 ## Common questions
 
